@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام كشف النعاس | Drowsiness Detection</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>نظام كشف النعاس في الوقت الفعلي</h1>
+        <p class="subtitle">يعمل بالكامل داخل المتصفح عبر MediaPipe FaceLandmarker و ONNX CNN</p>
+      </div>
+      <div id="statusBadge" class="badge badge-idle">جاهز للتشغيل</div>
+    </header>
+
+    <main class="grid">
+      <section class="card video-card">
+        <div class="video-wrapper">
+          <video id="webcam" autoplay playsinline muted></video>
+          <canvas id="overlay"></canvas>
+          <div id="loaderOverlay" class="loader-overlay">
+            جاري تحميل نماذج الذكاء الاصطناعي...
+          </div>
+        </div>
+
+        <div class="controls-bar">
+          <button id="toggleBtn" class="btn btn-primary" disabled>تشغيل الكاميرا</button>
+          <button id="resetBtn" class="btn btn-secondary">تصفير العدادات</button>
+          <label class="select-group">
+            <span>وضع الكشف:</span>
+            <select id="modeSelect">
+              <option value="BOTH" selected>BOTH (EAR + CNN)</option>
+              <option value="EAR">EAR فقط</option>
+              <option value="CNN">CNN فقط</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="side-panel">
+        <div class="card metrics-card">
+          <h2>المؤشرات اللحظية</h2>
+          <div class="metrics-grid">
+            <div class="metric">
+              <span class="metric-label">نسبة فتح العين (EAR)</span>
+              <strong id="earVal">0.000</strong>
+            </div>
+            <div class="metric">
+              <span class="metric-label">نسبة التثاؤب (MAR)</span>
+              <strong id="marVal">0.000</strong>
+            </div>
+            <div class="metric">
+              <span class="metric-label">احتمال فتح العين (CNN)</span>
+              <strong id="probVal">0.0%</strong>
+            </div>
+            <div class="metric">
+              <span class="metric-label">مدة إغلاق العين</span>
+              <strong id="closedTimeVal">0.00 s</strong>
+            </div>
+            <div class="metric">
+              <span class="metric-label">مرات التثاؤب</span>
+              <strong id="yawnCountVal">0</strong>
+            </div>
+            <div class="metric">
+              <span class="metric-label">معدل الإطارات (FPS)</span>
+              <strong id="fpsVal">0</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <h2>ضبط الحدود (Thresholds)</h2>
+          <div class="slider-group">
+            <label>حد EAR: <span id="earLimitText">0.10</span></label>
+            <input type="range" id="earLimitInput" min="0.05" max="0.35" step="0.01" value="0.10" />
+          </div>
+          <div class="slider-group">
+            <label>حد MAR للتثاؤب: <span id="marLimitText">0.60</span></label>
+            <input type="range" id="marLimitInput" min="0.30" max="0.95" step="0.02" value="0.60" />
+          </div>
+          <div class="slider-group">
+            <label>ثواني التحذير (Warning): <span id="warnSecText">0.5</span>s</label>
+            <input type="range" id="warnSecInput" min="0.2" max="2.0" step="0.1" value="0.5" />
+          </div>
+          <div class="slider-group">
+            <label>ثواني الخطر (Danger): <span id="dangerSecText">1.0</span>s</label>
+            <input type="range" id="dangerSecInput" min="0.5" max="4.0" step="0.1" value="1.0" />
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

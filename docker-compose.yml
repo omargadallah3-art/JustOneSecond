@@ -1,0 +1,7 @@
+services:
+  drowsiness-app:
+    build: .
+    container_name: drowsiness-detection
+    ports:
+      - "8085:80"
+    restart: unless-stopped

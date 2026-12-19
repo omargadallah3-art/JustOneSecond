@@ -27,11 +27,83 @@ const offscreenCtx = offscreenCanvas.getContext("2d", { willReadFrequently: true
 
 let detector = null, stream = null, running = false, lastFrameTime = 0, audioCtx = null, lastBeepTime = 0;
 
+// متغيرات الأوامر الصوتية (Web Speech API)
+let lastSpokenTime = 0;
+let lastSpokenLevel = "NORMAL";
+let lastYawnAlertCount = 0;
+let cachedArabicVoice = null;
+
+function loadArabicVoice() {
+  if (!("speechSynthesis" in window)) return;
+  const voices = window.speechSynthesis.getVoices();
+  cachedArabicVoice =
+    voices.find((v) => v.lang === "ar-EG") ||
+    voices.find((v) => v.lang === "ar-SA") ||
+    voices.find((v) => v.lang.startsWith("ar")) ||
+    null;
+}
+
+if ("speechSynthesis" in window) {
+  loadArabicVoice();
+  window.speechSynthesis.addEventListener("voiceschanged", loadArabicVoice);
+}
+
+function unlockAudioAndSpeech() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+
+  if ("speechSynthesis" in window) {
+    loadArabicVoice();
+    const unlock = new SpeechSynthesisUtterance("");
+    unlock.volume = 0;
+    window.speechSynthesis.speak(unlock);
+  }
+}
+
+function speakAlert(text, level, { urgent = false, cooldownMs = 4000 } = {}) {
+  if (!("speechSynthesis" in window)) return false;
+
+  const now = Date.now();
+  const escalateToDanger = level === "DANGER" && lastSpokenLevel !== "DANGER";
+
+  // السماح بمقاطعة التنبيه فورًا عند التصعيد إلى DANGER فقط، ومنع التقطع أو التكرار المزعج
+  if (!escalateToDanger && (window.speechSynthesis.speaking || now - lastSpokenTime < cooldownMs)) {
+    return false;
+  }
+
+  if (escalateToDanger) {
+    window.speechSynthesis.cancel();
+  }
+
+  if (!cachedArabicVoice) loadArabicVoice();
+
+  const msg = new SpeechSynthesisUtterance(text);
+  msg.lang = "ar-EG";
+  if (cachedArabicVoice) msg.voice = cachedArabicVoice;
+  msg.volume = 1.0;
+  msg.rate = urgent ? 1.15 : 1.0;
+  msg.pitch = urgent ? 1.2 : 1.0;
+
+  window.speechSynthesis.speak(msg);
+  lastSpokenTime = now;
+  lastSpokenLevel = level;
+  return true;
+}
+
+function stopSpeech() {
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  lastSpokenLevel = "NORMAL";
+  lastSpokenTime = 0;
+}
+
 function playBeep(freq = 880, duration = 0.15) {
   const now = performance.now();
   if (now - lastBeepTime < 450) return;
   lastBeepTime = now;
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   const osc = audioCtx.createOscillator();
   const gain = audioCtx.createGain();
   osc.type = "sine";
@@ -86,17 +158,42 @@ function updateUI(res, fps) {
   if (!res.faceDetected) {
     statusBadge.classList.add("badge-idle");
     statusBadge.textContent = "لا يوجد وجه";
+    lastSpokenLevel = "NORMAL";
   } else if (res.state === "DANGER") {
     statusBadge.classList.add("badge-danger");
     statusBadge.textContent = "DANGER - خطر نعاس!";
     playBeep(980, 0.25);
+    speakAlert("خطر! افتح عينيك فورًا وتوقف لأخذ راحة", "DANGER", {
+      urgent: true,
+      cooldownMs: 4000,
+    });
   } else if (res.state === "WARNING") {
     statusBadge.classList.add("badge-warning");
     statusBadge.textContent = "WARNING - تنبيه";
     playBeep(660, 0.12);
+    speakAlert("انتبه، يبدو أنك تشعر بالنعاس", "WARNING", {
+      urgent: false,
+      cooldownMs: 6000,
+    });
   } else {
     statusBadge.classList.add("badge-alert");
     statusBadge.textContent = "ALERT - طبيعي";
+    lastSpokenLevel = "NORMAL";
+  }
+
+  // تنبيه صوتي مرة واحدة عند كل 3 تثاؤبات (3، 6، 9...) طالما الحالة ليست DANGER
+  if (
+    res.faceDetected &&
+    res.state !== "DANGER" &&
+    res.yawns > 0 &&
+    res.yawns % 3 === 0 &&
+    res.yawns !== lastYawnAlertCount
+  ) {
+    const spoke = speakAlert("تكرر التثاؤب، يُنصح بأخذ استراحة قريبًا", "YAWN", {
+      urgent: false,
+      cooldownMs: 8000,
+    });
+    if (spoke) lastYawnAlertCount = res.yawns;
   }
 }
 
@@ -129,6 +226,8 @@ async function startCamera() {
 
 function stopCamera() {
   running = false;
+  stopSpeech();
+  lastYawnAlertCount = 0;
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
   overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
   statusBadge.className = "badge badge-idle";
@@ -136,12 +235,24 @@ function stopCamera() {
   toggleBtn.textContent = "تشغيل الكاميرا";
 }
 
-toggleBtn.addEventListener("click", () => running ? stopCamera() : startCamera());
-resetBtn.addEventListener("click", () => detector?.reset());
+toggleBtn.addEventListener("click", () => {
+  if (running) {
+    stopCamera();
+  } else {
+    unlockAudioAndSpeech();
+    startCamera();
+  }
+});
+resetBtn.addEventListener("click", () => {
+  detector?.reset();
+  stopSpeech();
+  lastYawnAlertCount = 0;
+});
 modeSelect.addEventListener("change", (e) => { if (detector) detector.mode = e.target.value; });
 earLimitInput.addEventListener("input", (e) => { const v = parseFloat(e.target.value); document.getElementById("earLimitText").textContent = v.toFixed(2); if (detector) detector.earLimit = v; });
 marLimitInput.addEventListener("input", (e) => { const v = parseFloat(e.target.value); document.getElementById("marLimitText").textContent = v.toFixed(2); if (detector) detector.marLimit = v; });
 warnSecInput.addEventListener("input", (e) => { const v = parseFloat(e.target.value); document.getElementById("warnSecText").textContent = v.toFixed(1); if (detector) detector.timers.warningSeconds = v; });
 dangerSecInput.addEventListener("input", (e) => { const v = parseFloat(e.target.value); document.getElementById("dangerSecText").textContent = v.toFixed(1); if (detector) detector.timers.dangerSeconds = v; });
+window.addEventListener("beforeunload", stopSpeech);
 
 initModels();
